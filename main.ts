@@ -1,25 +1,30 @@
-// Weirwake — entry packager (Node 22, standard library only).
+// Weirwake — deterministic entry packager (Node 22+, standard library only).
 //
-// The game is the static site in game/ (one self-contained index.html,
-// no network requests). This program hands it in: it copies game/ and
-// screenshots/ from beside this file into the output directory and writes
-// dossier.json there with the vendored make.fun library, so the judge gets
-// the game, the screenshots and a source outline in one deterministic bundle.
+// The playable game is the single self-contained page in game/index.html:
+// an 11x6 turn-based tactics board where two five-unit salvage companies
+// fight over Silt Gate. It makes no network requests and needs no build.
 //
-// Local check (outside the grader):
+// This entrypoint assembles what a judge needs into MAKEFUN_OUTPUT_DIR
+// (default /output): a copy of game/, the contact-sheet screenshots, and
+// dossier.json built by the vendored make.fun library in vendor/. The
+// dossier describes the game, its source outline and the screenshot
+// states (?seed=7&state=attack|move|win|deploy) so the entry can be
+// graded from the bundle alone. Nothing here reads outside this
+// repository, touches the network, or depends on the clock: running it
+// twice produces byte-identical output.
+//
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-// Running it twice produces byte-identical output.
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const root = fileURLToPath(new URL('.', import.meta.url));
+const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-// Caps the scorer applies: at most 4 screenshots of 256 KiB each, a bounded
-// game/ tree, and a text budget that shapes the dossier bytes.
+// Scorer caps: at most four screenshots of 256 KiB each, a bounded game
+// tree, and a text budget that shapes the dossier bytes.
 const caps: DossierCaps = {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
@@ -28,19 +33,19 @@ const caps: DossierCaps = {
   game_path_max_bytes: 1000,
 };
 
-mkdirSync(outputDir, { recursive: true });
-cpSync(join(here, 'game'), join(outputDir, 'game'), { recursive: true });
-mkdirSync(join(outputDir, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(outputDir, 'screenshots'), { recursive: true });
+mkdirSync(outDir, { recursive: true });
+cpSync(join(root, 'game'), join(outDir, 'game'), { recursive: true });
+if (existsSync(join(root, 'screenshots'))) {
+  mkdirSync(join(outDir, 'screenshots'), { recursive: true });
+  cpSync(join(root, 'screenshots'), join(outDir, 'screenshots'), { recursive: true });
 }
 
 try {
-  const dossier = buildDossier(outputDir, caps);
-  writeFileSync(join(outputDir, 'dossier.json'), dossier);
+  const dossier = buildDossier(outDir, caps);
+  writeFileSync(join(outDir, 'dossier.json'), dossier);
   console.log('Weirwake: dossier.json written (' + dossier.length + ' bytes).');
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
-  console.error('Weirwake: buildDossier refused this entry: ' + err.message);
+  console.error('Weirwake: dossier refused: ' + err.message);
   process.exitCode = 1;
 }
